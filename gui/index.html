@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Central Market ABM</title>
+<style>
+:root {
+  --bg: #101315;
+  --panel: #181d20;
+  --panel2: #20272b;
+  --line: #314047;
+  --text: #edf2f3;
+  --muted: #9aa8ad;
+  --green: #5fd08c;
+  --red: #e35d6a;
+  --gold: #e9be62;
+  --blue: #68a7ff;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+header {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--line);
+  background: #14191b;
+}
+h1 { margin: 0; font-size: 20px; font-weight: 700; }
+h2 { margin: 0 0 12px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.status { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 14px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); }
+.dot.on { background: var(--green); }
+.wrap { display: grid; grid-template-columns: 300px 1fr 280px; gap: 16px; padding: 16px; }
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 16px;
+}
+.controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.controls3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+button {
+  min-height: 36px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--panel2);
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
+  font-size: 13px;
+}
+button:hover { border-color: var(--blue); }
+.primary { background: var(--green); color: #09110d; }
+.danger  { background: var(--red);   color: #160507; }
+.full    { grid-column: 1 / -1; }
+.field { margin-bottom: 10px; }
+label { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+input, select {
+  width: 100%;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #111619;
+  color: var(--text);
+  padding: 0 8px;
+  font-size: 13px;
+}
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.run-n { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; align-items: end; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(100px, 1fr)); gap: 8px; }
+.stat { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.stat .k { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }
+.stat .v { margin-top: 6px; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+canvas { width: 100%; background: #0d1113; border: 1px solid var(--line); border-radius: 6px; }
+#map { aspect-ratio: 1; image-rendering: pixelated; }
+.log { height: 200px; overflow: auto; background: #0d1113; border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); font-size: 12px; }
+.legend-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+.swatch { width: 16px; height: 16px; border-radius: 3px; flex-shrink: 0; }
+.vis-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.vis-bar label { margin: 0; color: var(--muted); font-size: 12px; }
+@media (max-width: 1100px) { .wrap { grid-template-columns: 1fr; } .stats { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Central Market ABM</h1>
+  <div class="status"><span id="dot" class="dot"></span><span id="status">Disconnected</span></div>
+</header>
+
+<main class="wrap">
+
+  <!-- LEFT: controls + parameters -->
+  <section>
+    <div class="panel">
+      <h2>Run</h2>
+      <div class="controls">
+        <button class="primary" onclick="cmd('start')">Start</button>
+        <button onclick="cmd('pause')">Pause</button>
+        <button onclick="cmd('step')">Step</button>
+        <button class="danger" onclick="cmd('reset')">Reset</button>
+      </div>
+      <div class="run-n" style="margin-top:8px">
+        <div class="field" style="margin:0"><label>N ticks</label><input id="run-n" type="number" value="100" min="1"></div>
+        <button onclick="runN()">Run N</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Export</h2>
+      <div class="controls3">
+        <button onclick="cmd('export_blender')">Blender</button>
+        <button onclick="cmd('download_lot_csv')">Lot CSV</button>
+        <button onclick="cmd('download_metrics_csv')">Metrics</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Parameters</h2>
+      <div class="row">
+        <div class="field"><label>Width</label><input id="p-width" type="number" value="40" min="4"></div>
+        <div class="field"><label>Height</label><input id="p-height" type="number" value="40" min="4"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label>Seed</label><input id="p-seed" type="number" value="42"></div>
+        <div class="field"><label>Blender every</label><input id="p-blender_update_every" type="number" value="5" min="0"></div>
+      </div>
+      <div class="field">
+        <label>Stage</label>
+        <select id="p-stage">
+          <option value="farms">0 — farms</option>
+          <option value="multi_crop">1 — multi-crop</option>
+          <option value="residential">2 — residential</option>
+          <option value="commercial">3 — commercial</option>
+          <option value="employment">4 — employment</option>
+          <option value="developers">5 — developers</option>
+          <option value="io">6 — I-O</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Distance metric</label>
+        <select id="p-distance_metric">
+          <option value="manhattan">Manhattan</option>
+          <option value="euclidean">Euclidean</option>
+        </select>
+      </div>
+      <div class="field"><label>Rent adj. rate</label><input id="p-agricultural_rent_adjustment_rate" type="number" value="1.0" min="0" max="1" step="0.05"></div>
+      <div class="field"><label>Land use adj. rate (α)</label><input id="p-land_use_adjustment_rate" type="number" value="0.3" min="0" max="1" step="0.05"></div>
+      <div style="margin:8px 0 4px;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em">Stage 2 — Residential</div>
+      <div class="row">
+        <div class="field"><label>Base wage</label><input id="p-base_wage" type="number" value="14.0" min="0" step="0.5"></div>
+        <div class="field"><label>Reservation ratio</label><input id="p-reservation_wage_ratio" type="number" value="0.0" min="0" max="1" step="0.05"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label>Commute cost/block</label><input id="p-commute_cost_per_block" type="number" value="0.80" min="0" step="0.05"></div>
+        <div class="field"><label>Household count</label><input id="p-household_count" type="number" value="0" min="0"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label>Initial population</label><input id="p-initial_population" type="number" value="5" min="1"></div>
+        <div class="field"><label>Birth rate</label><input id="p-birth_rate" type="number" value="0.05" min="0" max="1" step="0.01"></div>
+      </div>
+      <div style="margin:8px 0 4px;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em">Stage 3 — Commercial</div>
+      <div class="row">
+        <div class="field"><label>Commercial bid share (β)</label><input id="p-commercial_bid_share" type="number" value="0.008" min="0" step="0.001"></div>
+        <div class="field"><label>Access decay (λ)</label><input id="p-consumer_access_decay" type="number" value="0.25" min="0" step="0.05"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label>Commercial access weight</label><input id="p-commercial_access_weight" type="number" value="0.015" min="0" step="0.005"></div>
+      </div>
+      <div style="margin:8px 0 4px;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em">Stage 4 — Employment</div>
+      <div class="row">
+        <div class="field"><label>Labor share of profit</label><input id="p-labor_share_of_profit" type="number" value="0.50" min="0" max="1" step="0.05"></div>
+        <div class="field"><label>Outside wholesale cost</label><input id="p-outside_wholesale_cost" type="number" value="1.0" min="0" step="0.1"></div>
+      </div>
+      <div class="controls">
+        <button onclick="sendParams()">Apply</button>
+        <button onclick="saveParams()">Save</button>
+        <button onclick="loadParams()">Load</button>
+        <button onclick="resetParams()">Defaults</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- CENTER: stats + map -->
+  <section>
+    <div class="panel">
+      <h2>Diagnostics</h2>
+      <div class="stats" id="stats"></div>
+    </div>
+    <div class="panel">
+      <h2>Spatial Grid</h2>
+      <div class="vis-bar">
+        <label>View:</label>
+        <select id="vis-mode" onchange="redraw()">
+          <option value="land_use">Land use</option>
+          <option value="crop_type">Crop type</option>
+          <option value="land_rent">Land rent</option>
+          <option value="farm_surplus">Farm surplus</option>
+          <option value="residential_rent">Residential bid</option>
+          <option value="commercial_rent">Commercial bid</option>
+          <option value="consumer_access">Consumer access</option>
+          <option value="employment_bonus">Employment bonus</option>
+          <option value="shop_wage">Shop wage</option>
+        </select>
+      </div>
+      <canvas id="map" width="480" height="480"></canvas>
+    </div>
+  </section>
+
+  <!-- RIGHT: legend + log -->
+  <section>
+    <div class="panel">
+      <h2>Legend — Land Use</h2>
+      <div class="legend-row"><div class="swatch" style="background:#6F7F6A"></div> Empty / undeveloped</div>
+      <div class="legend-row"><div class="swatch" style="background:#DBC070"></div> Farm (straw)</div>
+      <div class="legend-row"><div class="swatch" style="background:#8B2F2F"></div> Central market</div>
+      <div class="legend-row"><div class="swatch" style="background:#4A78A8"></div> Residential</div>
+      <div class="legend-row"><div class="swatch" style="background:#7A4FA3"></div> Commercial</div>
+      <div class="legend-row"><div class="swatch" style="background:#343434"></div> Road</div>
+      <div style="margin-top:10px; font-size:11px; color:var(--muted); margin-bottom:8px">Crop type mode:</div>
+      <div class="legend-row"><div class="swatch" style="background:#5C8F4B"></div> Vegetables</div>
+      <div class="legend-row"><div class="swatch" style="background:#6FA8C9"></div> Dairy</div>
+      <div class="legend-row"><div class="swatch" style="background:#DBC070"></div> Wheat</div>
+      <div class="legend-row"><div class="swatch" style="background:#B8884A"></div> Grazing</div>
+      <div style="margin-top:10px; font-size:11px; color:var(--muted)">Rent/surplus/residential bid: dark = low → gold = high</div>
+    </div>
+    <div class="panel" id="crop-panel" style="display:none">
+      <h2>Crop Rings</h2>
+      <table id="crop-table" style="width:100%;border-collapse:collapse;font-size:12px">
+        <thead>
+          <tr style="color:var(--muted);text-align:left">
+            <th style="padding:4px 6px">Crop</th>
+            <th style="padding:4px 6px">Farms</th>
+            <th style="padding:4px 6px">Mean dist</th>
+            <th style="padding:4px 6px">Mean rent</th>
+          </tr>
+        </thead>
+        <tbody id="crop-tbody"></tbody>
+      </table>
+      <div id="rings-ordered" style="margin-top:8px;font-size:11px"></div>
+    </div>
+    <div class="panel">
+      <h2>Event Log</h2>
+      <div class="log" id="log"></div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+const WS_URL = "ws://127.0.0.1:8766";
+let ws, latest = null;
+
+const STAT_KEYS = [
+  "tick", "stage", "farm_count", "occupied_farm_lots",
+  "mean_land_rent", "max_land_rent", "mean_farm_surplus",
+  "total_agricultural_output", "total_agricultural_transport_cost",
+  "land_rent_distance_correlation", "land_rent_distance_slope",
+  "population", "housed_households", "mean_residential_rent", "residential_radius",
+  "residential_rent_distance_slope", "residential_rent_distance_correlation",
+  "shop_count", "mean_commercial_rent",
+  "commercial_rent_distance_slope", "commercial_rent_distance_correlation",
+  "employment_rate", "mean_shop_wage", "mean_household_income",
+];
+
+const LAND_USE_COLORS = {
+  empty:          "#6F7F6A",
+  farm:           "#DBC070",
+  central_market: "#8B2F2F",
+  residential:    "#4A78A8",
+  commercial:     "#7A4FA3",
+  road:           "#343434",
+};
+
+const CROP_COLORS = {
+  vegetables: "#5C8F4B",
+  dairy:      "#6FA8C9",
+  wheat:      "#DBC070",
+  grazing:    "#B8884A",
+};
+
+function connect() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen  = () => setStatus(true, false);
+  ws.onclose = () => { setStatus(false, false); setTimeout(connect, 1000); };
+  ws.onmessage = e => handle(JSON.parse(e.data));
+}
+
+function setStatus(connected, running) {
+  document.getElementById("dot").className    = "dot" + (connected ? " on" : "");
+  document.getElementById("status").textContent = connected ? (running ? "Running" : "Connected") : "Disconnected";
+}
+
+function handle(msg) {
+  if (msg.type === "run_status")       setStatus(true, msg.running);
+  if (msg.type === "event_log")        log(msg.message);
+  if (msg.type === "diagnostic_snapshot") {
+    latest = msg;
+    renderStats(msg);
+    renderCropTable(msg);
+    drawMap(msg);
+  }
+}
+
+function cmd(command, extra) {
+  if (ws && ws.readyState === WebSocket.OPEN)
+    ws.send(JSON.stringify({ command, ...extra }));
+}
+
+function runN() {
+  const n = parseInt(document.getElementById("run-n").value) || 10;
+  cmd("run_n", { n });
+}
+
+function paramIds() {
+  return [...document.querySelectorAll("input[id^='p-'], select[id^='p-']")].map(el => el.id.slice(2));
+}
+
+function readParams() {
+  const out = {};
+  for (const id of paramIds()) {
+    const el = document.getElementById("p-" + id);
+    out[id] = el.tagName === "SELECT" ? el.value : Number(el.value);
+  }
+  return out;
+}
+
+function sendParams() { cmd("parameter_update", { parameters: readParams() }); }
+
+function saveParams() {
+  localStorage.setItem("central-market-abm-params", JSON.stringify(readParams()));
+  log("parameters saved");
+}
+
+function loadParams() {
+  const saved = JSON.parse(localStorage.getItem("central-market-abm-params") || "{}");
+  for (const [k, v] of Object.entries(saved)) {
+    const el = document.getElementById("p-" + k);
+    if (el) el.value = v;
+  }
+  sendParams();
+}
+
+function resetParams() { localStorage.removeItem("central-market-abm-params"); location.reload(); }
+
+function renderStats(msg) {
+  const box = document.getElementById("stats");
+  box.innerHTML = "";
+  for (const key of STAT_KEYS) {
+    const div = document.createElement("div");
+    div.className = "stat";
+    div.innerHTML = `<div class="k">${key.replaceAll("_", " ")}</div><div class="v">${fmt(msg[key])}</div>`;
+    box.appendChild(div);
+  }
+}
+
+function fmt(v) {
+  if (v === undefined || v === null) return "-";
+  if (typeof v === "string") return v;
+  if (typeof v === "number" && Math.abs(v) < 10 && !Number.isInteger(v)) return v.toFixed(3);
+  if (typeof v === "number") return Math.round(v * 100) / 100;
+  return String(v);
+}
+
+function renderCropTable(msg) {
+  const stats = msg.crop_stats || {};
+  const keys  = Object.keys(stats);
+  const panel = document.getElementById("crop-panel");
+  panel.style.display = keys.length > 1 ? "" : "none";
+  if (!keys.length) return;
+
+  // sort by mean_distance ascending (inner ring first)
+  const rows = keys.map(k => ({ name: k, ...stats[k] }))
+                   .sort((a, b) => a.mean_distance - b.mean_distance);
+
+  const tbody = document.getElementById("crop-tbody");
+  tbody.innerHTML = "";
+  for (const r of rows) {
+    const color = CROP_COLORS[r.name] || "#aaa";
+    const tr = document.createElement("tr");
+    tr.innerHTML =
+      `<td style="padding:4px 6px"><span style="display:inline-block;width:10px;height:10px;background:${color};border-radius:2px;margin-right:5px"></span>${r.name}</td>` +
+      `<td style="padding:4px 6px">${r.farm_count}</td>` +
+      `<td style="padding:4px 6px">${r.mean_distance.toFixed(1)}</td>` +
+      `<td style="padding:4px 6px">${r.mean_rent.toFixed(2)}</td>`;
+    tbody.appendChild(tr);
+  }
+
+  const ordered = document.getElementById("rings-ordered");
+  ordered.textContent = msg.rings_ordered ? "✓ Ring order correct" : "✗ Ring order violated";
+  ordered.style.color = msg.rings_ordered ? "var(--green)" : "var(--red)";
+}
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+function rentColor(val, maxVal) {
+  const t = maxVal > 0 ? Math.min(1, val / maxVal) : 0;
+  return `rgb(${Math.floor(lerp(20, 219, t))},${Math.floor(lerp(20, 192, t))},${Math.floor(lerp(10, 112, t))})`;
+}
+
+function redraw() { if (latest) drawMap(latest); }
+
+function drawMap(msg) {
+  const c = document.getElementById("map"), ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, c.width, c.height);
+  const lots = msg.lots || [];
+  if (!lots.length) return;
+
+  const mode  = document.getElementById("vis-mode").value;
+  const W     = msg.width  || Math.max(...lots.map(l => l.x));
+  const H     = msg.height || Math.max(...lots.map(l => l.y));
+  const cellW = c.width  / W;
+  const cellH = c.height / H;
+
+  const maxRent    = Math.max(1, ...lots.map(l => l.land_rent));
+  const maxSurplus = Math.max(1, ...lots.map(l => l.farm_surplus));
+  const maxResRent = Math.max(1, ...lots.map(l => l.residential_rent || 0));
+  const maxComRent = Math.max(1, ...lots.map(l => l.commercial_rent || 0));
+  const maxAccess  = Math.max(1, ...lots.map(l => l.consumer_access || 0));
+  const maxBonus   = Math.max(0.01, ...lots.map(l => l.employment_bonus || 0));
+  const maxShopWage = Math.max(0.01, ...lots.map(l => l.shop_wage || 0));
+
+  for (const l of lots) {
+    let color;
+    if (mode === "land_use") {
+      color = LAND_USE_COLORS[l.land_use] || "#6F7F6A";
+    } else if (mode === "crop_type") {
+      if (l.land_use === "central_market") color = LAND_USE_COLORS["central_market"];
+      else if (l.crop_type && CROP_COLORS[l.crop_type]) color = CROP_COLORS[l.crop_type];
+      else color = LAND_USE_COLORS["empty"];
+    } else if (mode === "land_rent") {
+      color = l.land_use === "central_market" ? "#8B2F2F" : rentColor(l.land_rent, maxRent);
+    } else if (mode === "residential_rent") {
+      color = l.land_use === "central_market" ? "#8B2F2F" : rentColor(l.residential_rent || 0, maxResRent);
+    } else if (mode === "commercial_rent") {
+      color = l.land_use === "central_market" ? "#8B2F2F" : rentColor(l.commercial_rent || 0, maxComRent);
+    } else if (mode === "consumer_access") {
+      color = l.land_use === "central_market" ? "#8B2F2F" : rentColor(l.consumer_access || 0, maxAccess);
+    } else if (mode === "employment_bonus") {
+      color = l.land_use === "central_market" ? "#8B2F2F" : rentColor(l.employment_bonus || 0, maxBonus);
+    } else if (mode === "shop_wage") {
+      color = l.land_use === "central_market" ? "#8B2F2F" : rentColor(l.shop_wage || 0, maxShopWage);
+    } else {
+      color = l.land_use === "central_market" ? "#8B2F2F" : rentColor(l.farm_surplus, maxSurplus);
+    }
+    ctx.fillStyle = color;
+    ctx.fillRect((l.x - 1) * cellW, (l.y - 1) * cellH, Math.ceil(cellW), Math.ceil(cellH));
+  }
+}
+
+function log(text) {
+  const row = document.createElement("div");
+  row.textContent = new Date().toLocaleTimeString() + "  " + text;
+  const el = document.getElementById("log");
+  el.appendChild(row);
+  el.scrollTop = el.scrollHeight;
+}
+
+connect();
+</script>
+</body>
+</html>
